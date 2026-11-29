@@ -26,6 +26,8 @@ window.addEventListener('unhandledrejection', (event) => { errors.push('unhandle
 const noop = () => undefined
 /** What the card ASKED to replace, so a click on a row can be read rather than assumed. */
 const replaceCalls: Array<{ kind: string; target: string }> = []
+/** What ENCODE SELECTED was handed — the card's own job with no selection, which is the fallback this drive checks. */
+const encodeCalls: string[] = []
 ;(window as unknown as { electronAPI: unknown }).electronAPI = {
   probeMedia: async () => ({
     format: 'mp4', duration: 12, size: 0, bitrate: 0,
@@ -64,7 +66,7 @@ const props = {
   onChangeJobType: noop, onChangeComboMode: noop,
   onOpenPresetPicker: noop, onRemoveTask: noop, onRevealOutput: noop, onQuickLook: noop, onChangeSourceTiming: noop,
   onChangeOutputName: noop, onDuplicateTask: noop, onSkipTask: noop, onSelectAll: noop, onExpandAll: noop,
-  onCollapseAll: noop, onEncodeSelected: noop, onJobDragStart: noop, onJobDrop: noop,
+  onCollapseAll: noop, onEncodeSelected: (clicked?: QueueTask) => encodeCalls.push(clicked?.id ?? 'none'), onJobDragStart: noop, onJobDrop: noop,
 } as unknown as React.ComponentProps<typeof TaskCard>
 
 const host = document.createElement('div')
@@ -304,6 +306,10 @@ const drive = async () => {
   card?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))
   await wait(150)
   const idleLabel = (document.querySelector('.job-context-menu .context-menu-group button') as HTMLButtonElement | null)?.textContent?.trim() ?? null
+  const idleButton = document.querySelector('.job-context-menu .context-menu-group button') as HTMLButtonElement | null
+  idleButton?.click()
+  await wait(100)
+  const idleCalls = [...encodeCalls]
   document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
   await wait(80)
   const stopCalls: string[] = []
@@ -326,6 +332,7 @@ const drive = async () => {
   await wait(100)
   result.stopEncoding = {
     idleLabel,
+    idleCalls,
     menuLabels,
     stopOffered: Boolean(stopButton),
     calls: stopCalls,

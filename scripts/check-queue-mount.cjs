@@ -181,6 +181,8 @@ app.whenReady().then(async () => {
     if (!stopMenu) problems.push('the job menu drive reported nothing')
     else {
       if (stopMenu.idleLabel !== 'ENCODE SELECTED') problems.push(`a waiting job's menu reads ${JSON.stringify(stopMenu.idleLabel)} rather than ENCODE SELECTED`)
+      // WITH NOTHING PICKED IN THE QUEUE, the card the menu was opened on IS what ENCODE SELECTED starts.
+      if (JSON.stringify(stopMenu.idleCalls) !== JSON.stringify(['queue-card-check'])) problems.push(`ENCODE SELECTED with no selection handed over ${JSON.stringify(stopMenu.idleCalls)} rather than the card's own job`)
       if (!stopMenu.stopOffered) problems.push(`a running job's menu offers ${JSON.stringify(stopMenu.menuLabels)} rather than STOP ENCODING`)
       if (JSON.stringify(stopMenu.calls) !== JSON.stringify(['stop:queue-card-check'])) problems.push(`STOP ENCODING called ${JSON.stringify(stopMenu.calls)} rather than the stop handler once`)
       if (!stopMenu.menuClosed) problems.push('the job menu stayed open after STOP ENCODING was chosen')

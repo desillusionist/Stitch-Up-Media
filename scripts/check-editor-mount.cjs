@@ -1284,6 +1284,9 @@ app.whenReady().then(async () => {
         if (!align.placed || align.placed.left !== '20%') problems.push(`raising X did not place the words at 20%: ${JSON.stringify(align.placed && align.placed.left)}`)
         if (!align.placed || align.placed.bottom !== '50%') problems.push(`raising Y did not put the words' bottom at 50%: ${JSON.stringify(align.placed && align.placed.bottom)}`)
         if (!align.placed || align.placed.align !== 'right') problems.push(`a right-aligned caption is drawn ${JSON.stringify(align.placed && align.placed.align)}`)
+        // X IS A MOVE, NOT A RESIZE: the same words at two X positions keep the same width.
+        if (typeof align.widthAtTwenty !== 'number' || typeof align.widthAtEightyFive !== 'number') problems.push(`the caption's box width could not be read (${JSON.stringify(align.widthAtTwenty)}, ${JSON.stringify(align.widthAtEightyFive)})`)
+        else if (Math.abs(align.widthAtTwenty - align.widthAtEightyFive) > 1) problems.push(`moving X from 20% to 85% resized the caption from ${align.widthAtTwenty}px to ${align.widthAtEightyFive}px`)
       }
       // DELETE TAKES THE CAPTION IN HAND, after the menu has taken the other one.
       const deletion = captions.delete

@@ -2660,6 +2660,18 @@ const drive = async () => {
     const span = document.querySelector('.monitor-caption > span') as HTMLElement | null
     return span ? { left: span.style.left, bottom: span.style.bottom, align: span.style.textAlign } : { left: null, bottom: null, align: null }
   })()
+  // X MOVES THE WORDS, AND ONLY X DOES. The box used to grow as X went left and shrink as it went right, because an
+  // absolutely placed span resolves its auto width against the room left beside it. The same words are read at two
+  // X positions and the boxes have to be the same width, then X is put back for the applied-style check below.
+  const captionWidthNow = () => {
+    const span = document.querySelector('.monitor-caption > span') as HTMLElement | null
+    return span ? +span.getBoundingClientRect().width.toFixed(2) : null
+  }
+  const widthAtTwenty = captionWidthNow()
+  const xField = [...(fieldFor('POSITION')?.querySelectorAll('input') ?? [])][0] as HTMLInputElement | undefined
+  if (xField) { setNativeValue(xField, '85'); await wait(150) }
+  const widthAtEightyFive = captionWidthNow()
+  if (xField) { setNativeValue(xField, '20'); await wait(150) }
 
   // THE CUE'S OWN EDGE, dragged on the lane. The right handle of the first cue is pressed and moved 40px right, which
   // at this zoom is over a second; the cue's END in the tab is what says the drag reached the words rather than only
@@ -2744,7 +2756,7 @@ const drive = async () => {
     groups: captionGroups,
     overlay: overlayBefore,
     overlayAfter,
-    align: { labels: alignLabels, right: alignRight, placed },
+    align: { labels: alignLabels, right: alignRight, placed, widthAtTwenty, widthAtEightyFive },
     delete: { selectedBeforeDelete, blocksAfterDelete, cuesAfterDelete: deletedPatch?.subtitles?.[CLIP_FIXTURE]?.cues?.length ?? null },
     draggedTimes,
     cueMenu: { head: cueMenuHead, items: cueMenuItems, rowsAfterRemove, blocksAfterRemove, cuesAfterRemove: removedPatch?.subtitles?.[CLIP_FIXTURE]?.cues?.length ?? null },

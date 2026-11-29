@@ -31,7 +31,7 @@ interface QueueListProps {
   onSelectAll: () => void
   onExpandAll: () => void
   onCollapseAll: () => void
-  onEncodeSelected: () => void
+  onEncodeSelected: (task?: QueueTask) => void
   /** Stop one running job, from its own card's menu. */
   onStopEncoding: (task: QueueTask) => void
   onAddFiles: () => void

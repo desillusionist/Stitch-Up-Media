@@ -700,8 +700,16 @@ export const App: React.FC = () => {
     }
   }
 
-  const handleEncodeSelected = () => {
-    const selected = tasks.filter((task) => selectedTaskIds.includes(task.id) && task.status === 'pending' && !task.skipped)
+  /**
+   * ENCODE SELECTED, falling back to the card the menu was opened on.
+   *
+   * The command means "start what is picked in the queue". A right-click does not pick anything, so with no
+   * selection at all it starts THIS job instead of doing nothing — the menu was opened on it, which is the
+   * clearest statement of what the reader wants. A real selection still wins, so multi-select is untouched.
+   */
+  const handleEncodeSelected = (fallback?: QueueTask) => {
+    const ids = selectedTaskIds.length ? selectedTaskIds : (fallback ? [fallback.id] : [])
+    const selected = tasks.filter((task) => ids.includes(task.id) && task.status === 'pending' && !task.skipped)
     const incompatible = selected.filter((t) => Boolean(validateModeSources(t.type, t.sourcePaths, t.additionalAudioTracks || [])))
     const encodable = selected.filter((t) => !incompatible.includes(t))
     if (encodable.length) void window.electronAPI?.startSelectedTasks(encodable)

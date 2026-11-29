@@ -1053,7 +1053,11 @@ button:hover { box-shadow: none !important; text-shadow: none !important; }
    the image rather than on a letterbox bar. It takes no pointer events: the picture under it is still what is being
    watched and clicked. */
 .monitor-caption { position: absolute; z-index: 4; pointer-events: none; overflow-wrap: anywhere; }
-.monitor-caption > span { position: absolute; display: block; max-width: 90%; padding: 1px 7px; border-radius: 2px; line-height: 1.25; white-space: pre-wrap; }
+/* THE WORDS HUG THEIR OWN TEXT, NOT THE ROOM LEFT BESIDE THEM. An absolutely placed span with only `left` set
+   resolves its auto width against the space between that edge and the container's — so moving X left used to
+   WIDEN the caption's box and moving it right NARROWED it, which read as a resize rather than a move. `max-content`
+   makes the width the text's own (the `max-width` still wraps a long line), so X moves the words and only X does. */
+.monitor-caption > span { position: absolute; display: block; width: max-content; max-width: 90%; padding: 1px 7px; border-radius: 2px; line-height: 1.25; white-space: pre-wrap; }
 .monitor-caption.has-box > span { background: rgba(0, 0, 0, .72); }
 /* The two STYLE controls that are a shape rather than a list: the three alignments, and the two position figures. */
 .caption-align { display: flex; }
