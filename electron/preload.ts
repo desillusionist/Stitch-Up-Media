@@ -217,6 +217,14 @@ export interface IElectronAPI {
   removeEditJobSource: (taskId: string, sourcePath: string, sourceIndex: number) => Promise<void>
   onEditJobRemoveSource: (callback: (payload: { taskId: string; sourcePath: string; sourceIndex: number }) => void) => () => void
   onQueueFinished: (callback: () => void) => () => void
+  /**
+   * A keyboard command the WINDOW cannot receive for itself, because macOS's menu owns the shortcut.
+   *
+   * Cmd+M is MINIMISE in the Window menu, and a menu accelerator is handled before the page; the editor window
+   * suppresses that and forwards the command here. Nothing else uses it, so the name is a plain string rather than
+   * a union the main process would have to import.
+   */
+  onEditorShortcut: (callback: (name: string) => void) => () => void
 }
 
 const api: IElectronAPI = {
@@ -347,6 +355,11 @@ const api: IElectronAPI = {
     const listener = () => callback()
     ipcRenderer.on('queue-finished', listener)
     return () => ipcRenderer.removeListener('queue-finished', listener)
+  },
+  onEditorShortcut: (callback) => {
+    const handler = (_: any, name: string) => callback(name)
+    ipcRenderer.on('editor-shortcut', handler)
+    return () => ipcRenderer.removeListener('editor-shortcut', handler)
   },
 }
 

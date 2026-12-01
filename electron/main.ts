@@ -423,6 +423,15 @@ app.whenReady().then(() => {
     editJobReady = false
     editJobWindow = new BrowserWindow({ width: 1320, height: 840, minWidth: 980, minHeight: 640, title: 'EDIT JOB', titleBarStyle: 'hiddenInset', backgroundColor: '#07111d', parent: mainWindow || undefined, webPreferences: { preload: path.join(__dirname, 'preload.mjs'), nodeIntegration: false, contextIsolation: true, sandbox: false } })
     editJobWindow.webContents.setVisualZoomLevelLimits(1, 1)
+    // CMD+M IS THE CAPTION MERGE IN THIS WINDOW. macOS's Window menu binds it to MINIMISE, and a menu accelerator
+    // is handled before the page ever sees the key — so here it is intercepted, the menu shortcut is suppressed,
+    // and the renderer is sent the command instead. Everywhere else in the app Cmd+M still minimises the window.
+    editJobWindow.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat) return
+      if (!input.meta || input.control || input.alt || input.key.toLowerCase() !== 'm') return
+      event.preventDefault()
+      editJobWindow?.webContents.send('editor-shortcut', 'merge-cues')
+    })
     editJobWindow.on('closed', () => { editJobWindow = null; editJobTask = null; editJobReady = false; editJobClosing = false })
     // The title bar's own close button asks the same question CANCEL does. The window is not shut here:
     // it is held open and the renderer is asked, so an edit is not lost by reaching for the traffic

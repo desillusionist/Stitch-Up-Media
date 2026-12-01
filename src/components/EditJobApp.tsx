@@ -242,6 +242,9 @@ type TimelineMenu =
   /** The TIMELINE kicker's own menu: which unit the window shows lengths in. */
   | { kind: 'stamp'; x: number; y: number }
 
+/** One caption of one track, by the track's source path and its place in that track's cue list. */
+type CueRef = { sourcePath: string; index: number }
+
 /**
  * A clip the window has copied: its source and the records that describe it, ready to be placed again.
  *
@@ -570,6 +573,9 @@ export const EditJobApp: React.FC = () => {
   const audioContextRef = useRef<AudioContext | null>(null)
   /** DELETE and BACKSPACE take the CAPTION in hand when there is one — read by the key handler bound once. */
   const removeSelectedCueRef = useRef<() => boolean>(() => false)
+  /** Cmd+M merges the run in hand, and SHIFT+UP/DOWN extends it — both read by the once-bound key handler. */
+  const mergeCuesRef = useRef<() => boolean>(() => false)
+  const shiftCuesRef = useRef<(step: 1 | -1) => boolean>(() => false)
   /**
    * The clip whose PROPERTIES inspector is open, by the lane it is on and its place in that lane.
    *
@@ -589,12 +595,79 @@ export const EditJobApp: React.FC = () => {
   const [selected, setSelected] = useState<{ laneId: string; clipKey: string } | null>(null)
   /**
    * The caption cue the CC lane and the CAPTIONS tab agree is in hand, by its source and its place in that
-   * source's list.
+   * source's list. It is the FOCUS of a multi-selection: the row with its editor open and the one DELETE takes.
    *
    * A cue belongs to a SOURCE rather than to a clip, which is why the source's path is half of the key: the
    * same file can be on two clips, and selecting one of its cues must not select the other's.
    */
-  const [selectedCue, setSelectedCue] = useState<{ sourcePath: string; index: number } | null>(null)
+  const [selectedCue, setSelectedCue] = useState<CueRef | null>(null)
+  /**
+   * Every cue in hand, as one list. A single click makes a list of one; Shift extends a run inside one track and
+   * Cmd/Ctrl toggles one cue, so MERGE and the row highlighting read one list rather than a special case.
+   */
+  const [cueSelection, setCueSelection] = useState<CueRef[]>([])
+  /** Where a Shift extension starts counting from. A ref: it is a gesture's memory, not something drawn. */
+  const cueAnchorRef = useRef<CueRef | null>(null)
+  const isCueInHand = (ref: CueRef) => cueSelection.some((candidate) => candidate.sourcePath === ref.sourcePath && candidate.index === ref.index)
+  const clearCueSelection = () => { setSelectedCue(null); setCueSelection([]); cueAnchorRef.current = null }
+  /**
+   * Puts a cue in hand, three ways: alone, added or removed, or as the end of a run from the anchor.
+   *
+   * A RANGE NEVER CROSSES TRACKS. Two tracks' cues live in two lists, and a run between them would have to invent
+   * an order; so a Shift click in another track starts a fresh run there instead of spanning both.
+   */
+  const selectCue = (ref: CueRef, mode: 'replace' | 'toggle' | 'range' = 'replace') => {
+    if (mode === 'range') {
+      const anchor = cueAnchorRef.current
+      if (!anchor || anchor.sourcePath !== ref.sourcePath) {
+        cueAnchorRef.current = ref
+        setCueSelection([ref])
+        setSelectedCue(ref)
+        return
+      }
+      const from = Math.min(anchor.index, ref.index)
+      const to = Math.max(anchor.index, ref.index)
+      const run = Array.from({ length: to - from + 1 }, (_unused, offset) => ({ sourcePath: ref.sourcePath, index: from + offset }))
+      setCueSelection(run)
+      setSelectedCue(ref)
+      return
+    }
+    if (mode === 'toggle') {
+      const already = isCueInHand(ref)
+      const next = already
+        ? cueSelection.filter((candidate) => !(candidate.sourcePath === ref.sourcePath && candidate.index === ref.index))
+        : [...cueSelection, ref]
+      setCueSelection(next)
+      setSelectedCue(already ? (next.length ? next[next.length - 1] : null) : ref)
+      cueAnchorRef.current = next.length ? ref : null
+      return
+    }
+    cueAnchorRef.current = ref
+    setCueSelection([ref])
+    setSelectedCue(ref)
+  }
+  /**
+   * Takes one cue out of the selection list, and moves the rest of that track's places back by one.
+   *
+   * A cue is keyed by its INDEX, so a removal above a selected cue would otherwise leave the selection pointing
+   * at its neighbour — which is how a delete would silently select something the reader never picked.
+   */
+  const forgetCue = (sourcePath: string, removed: number) => {
+    const next = cueSelection
+      .filter((ref) => !(ref.sourcePath === sourcePath && ref.index === removed))
+      .map((ref) => (ref.sourcePath === sourcePath && ref.index > removed ? { ...ref, index: ref.index - 1 } : ref))
+    setCueSelection(next)
+    setSelectedCue((current) => {
+      if (!current || current.sourcePath !== sourcePath) return current
+      if (current.index === removed) return next.length ? next[next.length - 1] : null
+      return current.index > removed ? { ...current, index: current.index - 1 } : current
+    })
+    const anchor = cueAnchorRef.current
+    if (anchor && anchor.sourcePath === sourcePath) {
+      if (anchor.index === removed) cueAnchorRef.current = next.length ? next[0] : null
+      else if (anchor.index > removed) cueAnchorRef.current = { ...anchor, index: anchor.index - 1 }
+    }
+  }
   /**
    * Whether the captions are drawn over the picture in the preview.
    *
@@ -1128,6 +1201,14 @@ export const EditJobApp: React.FC = () => {
     micStreamRef.current = null
     takeKeysRef.current = null
   }, [])
+  /**
+   * THE SHORTCUT macOS OWNS. Cmd+M is MINIMISE in the Window menu, and a menu accelerator is handled before the
+   * page sees the key, so the editor window's `before-input-event` suppresses that and sends the command instead.
+   * The handler is read through a ref because this subscribes once and the merge moves with the selection.
+   */
+  useEffect(() => window.electronAPI?.onEditorShortcut?.((name) => {
+    if (name === 'merge-cues') mergeCuesRef.current()
+  }), [])
   /** The captioned sources and the files in hand, as one string, so the folder read below runs on a real change. */
   const captionFolderKey = draft
     ? `${draft.id}|${Object.entries(draft.subtitles ?? {}).map(([source, track]) => `${source}=${track.path}`).join('|')}`
@@ -1948,6 +2029,14 @@ export const EditJobApp: React.FC = () => {
         else undoRedoRef.current.undo()
         return
       }
+      // MERGE THE CAPTIONS IN HAND. A command about the selection rather than something typed, so it is ahead of
+      // the text-entry guard and works from a caption's own field. In the packaged window macOS would claim Cmd+M
+      // for MINIMISE before the page saw it, so the editor window's `before-input-event` suppresses that and sends
+      // this the same way — see `editor-shortcut`; when the page does see the key, this is what handles it.
+      if ((event.metaKey || event.ctrlKey) && code === 'KeyM' && mergeCuesRef.current()) {
+        event.preventDefault()
+        return
+      }
       if (isTyping(event.target)) return
       // A TAKE'S OWN KEYS, ahead of the transport: while a take is armed or running, SPACE belongs to it rather
       // than to play/pause. The handler is a ref because this effect is bound once and the take moves on.
@@ -1975,6 +2064,13 @@ export const EditJobApp: React.FC = () => {
       if (code === 'Space' || event.key === ' ') {
         event.preventDefault()
         playbackRef.current.toggle()
+        return
+      }
+      // A CAPTION IN HAND TAKES SHIFT+UP/DOWN first: that is the list gesture for extending a selection by one
+      // cue, and it is ahead of the transport's clip-edge jump because the thing in hand is the caption. At the
+      // first or last cue it falls through rather than swallowing the key.
+      if (event.shiftKey && !event.metaKey && !event.ctrlKey && (code === 'ArrowUp' || code === 'ArrowDown') && shiftCuesRef.current(code === 'ArrowDown' ? 1 : -1)) {
+        event.preventDefault()
         return
       }
       if (code === 'ArrowUp' || code === 'ArrowDown') {
@@ -3579,7 +3675,7 @@ export const EditJobApp: React.FC = () => {
   const selectClip = (laneId: string, clipKey: string, shift = false) => {
     // A CLIP IN HAND REPLACES A CAPTION IN HAND: the two selections share the DELETE key, and a caption left
     // selected while a clip was picked would be what DELETE took.
-    setSelectedCue(null)
+    clearCueSelection()
     const anchor = selectedRef.current
     if (shift && anchor) {
       // ON ONE LANE, Shift takes the whole RUN between the anchor and the clip clicked — the same gesture
@@ -3874,7 +3970,7 @@ export const EditJobApp: React.FC = () => {
     const cues = parseSubtitles(text, format)
     if (!cues.length) { setPreviewNotice(`THAT SUBTITLE FILE HAS NO CUES: ${sourceName(path)}`); return }
     updateDraft({ subtitles: { ...(current.subtitles || {}), [sourcePath]: { path, format, language: languageOfSubtitle(path), cues } } })
-    setSelectedCue(null)
+    clearCueSelection()
     setPreviewNotice(null)
   }
   /** Removes a cue from its track. The track stays, because its file is still the clip's subtitle. */
@@ -3884,8 +3980,104 @@ export const EditJobApp: React.FC = () => {
     if (!track) return
     const cues = track.cues.filter((_candidate, place) => place !== index)
     updateDraft({ subtitles: { ...(current.subtitles || {}), [sourcePath]: { ...track, cues } } })
-    if (selectedCue?.sourcePath === sourcePath && selectedCue.index === index) setSelectedCue(null)
-    else if (selectedCue?.sourcePath === sourcePath && selectedCue.index > index) setSelectedCue({ sourcePath, index: selectedCue.index - 1 })
+    forgetCue(sourcePath, index)
+  }
+  /**
+   * MERGES the captions in hand into one.
+   *
+   * The merged cue keeps the whole span — from the first cue's start to the last one's end — and its newline-joined
+   * words, which is how a two-line subtitle is written in SRT and in ASS alike. It only takes a CONTIGUOUS run inside
+   * ONE track: merging across a gap would swallow a cue nobody selected, and across tracks there is no order to run
+   * the words in. Both refusals are said on screen rather than being a command that quietly did nothing.
+   */
+  const mergeSelectedCues = (): boolean => {
+    if (cueSelection.length < 2) return false
+    const current = latest()
+    const sourcePath = cueSelection[0].sourcePath
+    if (!cueSelection.every((ref) => ref.sourcePath === sourcePath)) {
+      setPreviewNotice('A MERGE TAKES CAPTIONS FROM ONE TRACK.')
+      return true
+    }
+    const track = current.subtitles?.[sourcePath]
+    if (!track) return false
+    const indices = [...new Set(cueSelection.map((ref) => ref.index))].sort((a, b) => a - b)
+    if (indices[indices.length - 1] - indices[0] + 1 !== indices.length) {
+      setPreviewNotice('A MERGE TAKES A RUN OF NEIGHBOURING CAPTIONS, NOT A GAP IN BETWEEN.')
+      return true
+    }
+    const chosen = indices.map((index) => track.cues[index]).filter(Boolean)
+    if (chosen.length < 2) return false
+    const sourceLength = sourceDuration(current, sourcePath, undefined, resolveTiming)
+    const merged = normaliseCue({
+      start: chosen[0].start,
+      end: chosen.reduce((longest, cue) => Math.max(longest, cue.end), chosen[0].end),
+      text: chosen.map((cue) => cue.text).filter((text) => text.trim().length > 0).join('\n'),
+    }, sourceLength)
+    const cues = [...track.cues]
+    cues.splice(indices[0], indices.length, merged)
+    updateDraft({ subtitles: { ...(current.subtitles || {}), [sourcePath]: { ...track, cues } } })
+    const ref: CueRef = { sourcePath, index: indices[0] }
+    setCueSelection([ref])
+    setSelectedCue(ref)
+    cueAnchorRef.current = ref
+    setPreviewNotice(null)
+    return true
+  }
+  /**
+   * SPLITS the cue in hand at a caret, with the two halves' TIMES divided as their words are.
+   *
+   * The caret is a place in the text and the cue is a stretch of time; dividing the stretch in the same proportion
+   * is what keeps a line spoken at an even rate in step when it is broken. Whitespace is trimmed off the break, so
+   * `ONE TWO` split before TWO gives two clean lines. A caret at either end, a half that is empty, or a cue too
+   * short to hold two captions is refused rather than writing a zero-length cue.
+   */
+  const splitCueAtCaret = (caret: number): boolean => {
+    if (!selectedCue) return false
+    const current = latest()
+    const track = current.subtitles?.[selectedCue.sourcePath]
+    const cue = track?.cues[selectedCue.index]
+    if (!track || !cue) return false
+    const text = cue.text
+    const at = Math.max(0, Math.min(text.length, Math.floor(caret)))
+    if (at <= 0 || at >= text.length) return false
+    const head = text.slice(0, at).replace(/\s+$/, '')
+    const tail = text.slice(at).replace(/^\s+/, '')
+    if (!head || !tail) return false
+    const span = cue.end - cue.start
+    if (!(span > 0.1)) return false
+    const splitAt = cue.start + span * (at / text.length)
+    const sourceLength = sourceDuration(current, selectedCue.sourcePath, undefined, resolveTiming)
+    const first = normaliseCue({ start: cue.start, end: splitAt, text: head }, sourceLength)
+    const second = normaliseCue({ start: splitAt, end: cue.end, text: tail }, sourceLength)
+    const cues = [...track.cues]
+    cues.splice(selectedCue.index, 1, first, second)
+    updateDraft({ subtitles: { ...(current.subtitles || {}), [selectedCue.sourcePath]: { ...track, cues } } })
+    const ref: CueRef = { sourcePath: selectedCue.sourcePath, index: selectedCue.index }
+    setCueSelection([ref])
+    setSelectedCue(ref)
+    cueAnchorRef.current = ref
+    setPreviewNotice(null)
+    return true
+  }
+  /**
+   * SHIFT+UP/DOWN: carries the focus one cue along its own track and extends the run from the anchor.
+   *
+   * It returns false at either end so the key falls through to the transport's own edge jump rather than being
+   * swallowed by an extension that has nowhere to go.
+   */
+  const shiftCueSelection = (step: 1 | -1): boolean => {
+    if (!selectedCue) return false
+    const track = latest().subtitles?.[selectedCue.sourcePath]
+    if (!track) return false
+    const next = selectedCue.index + step
+    if (next < 0 || next >= track.cues.length) return false
+    const anchor = cueAnchorRef.current && cueAnchorRef.current.sourcePath === selectedCue.sourcePath ? cueAnchorRef.current : selectedCue
+    cueAnchorRef.current = anchor
+    const from = Math.min(anchor.index, next)
+    const to = Math.max(anchor.index, next)
+    setCueSelection(Array.from({ length: to - from + 1 }, (_unused, offset) => ({ sourcePath: selectedCue.sourcePath, index: from + offset })))
+    setSelectedCue({ sourcePath: selectedCue.sourcePath, index: next })
+    return true
   }
   /**
    * The playhead read back into a source's own time, through the clip under it.
@@ -3911,12 +4103,12 @@ export const EditJobApp: React.FC = () => {
     const start = sourceTimeAtPlayhead(sourcePath)
     const cue = normaliseCue({ start, end: start + 2, text: '' }, sourceLength)
     updateDraft({ subtitles: { ...(current.subtitles || {}), [sourcePath]: { ...track, cues: [...track.cues, cue] } } })
-    setSelectedCue({ sourcePath, index: track.cues.length })
+    selectCue({ sourcePath, index: track.cues.length })
     setTab('CAPTIONS')
   }
   /** Selects a cue and puts the skimmer on it, from the lane or from the tab's own GO. */
   const focusCue = (sourcePath: string, index: number) => {
-    setSelectedCue({ sourcePath, index })
+    selectCue({ sourcePath, index })
     const placed = placedCues.find((candidate) => candidate.sourcePath === sourcePath && candidate.index === index)
     if (placed) playback.seek(placed.start)
   }
@@ -3991,7 +4183,10 @@ export const EditJobApp: React.FC = () => {
     event.preventDefault()
     event.stopPropagation()
     const point = menuPoint(event)
-    setSelectedCue({ sourcePath: cue.sourcePath, index: cue.index })
+    // THE CUE'S MENU ACTS ON THE CUE IT WAS OPENED ON. If that cue is already part of a multi-selection the run is
+    // left standing — a merge may be exactly what the reader is about to choose — and only the focus moves.
+    if (isCueInHand({ sourcePath: cue.sourcePath, index: cue.index })) setSelectedCue({ sourcePath: cue.sourcePath, index: cue.index })
+    else selectCue({ sourcePath: cue.sourcePath, index: cue.index })
     setTimelineMenu({ kind: 'cue', x: point.x, y: point.y, sourcePath: cue.sourcePath, index: cue.index, text: cue.text })
   }
 
@@ -4163,6 +4358,8 @@ export const EditJobApp: React.FC = () => {
     removeCue(selectedCue.sourcePath, selectedCue.index)
     return true
   }
+  mergeCuesRef.current = mergeSelectedCues
+  shiftCuesRef.current = shiftCueSelection
   /**
    * How the captions look in the monitor: the job's own record over the app's default.
    *
@@ -6071,11 +6268,13 @@ export const EditJobApp: React.FC = () => {
                 <div className="timeline-lane">
                   <div className="timeline-lane-track is-captions" onClick={seekFraction} title="Click to jump to this point">
                     {placedCues.map((cue) => {
+                      const ref: CueRef = { sourcePath: cue.sourcePath, index: cue.index }
                       const active = selectedCue?.sourcePath === cue.sourcePath && selectedCue.index === cue.index
+                      const chosen = isCueInHand(ref)
                       return (
                         <button
                           key={`${cue.sourcePath}#${cue.index}@${cue.start}`}
-                          className={`timeline-cue${active ? ' is-active' : ''}`}
+                          className={`timeline-cue${chosen ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
                           style={{ left: `${laneWidthFor(cue.start, zoom)}px`, width: `${Math.max(2, laneWidthFor(cue.end - cue.start, zoom))}px` }}
                           onClick={(event) => {
                             event.stopPropagation()
@@ -6086,7 +6285,8 @@ export const EditJobApp: React.FC = () => {
                             // activation, or a programmatic one — lands in the middle of the block instead of at zero.
                             const rect = event.currentTarget.getBoundingClientRect()
                             const inside = event.clientX >= rect.left - 1 && event.clientX <= rect.right + 1
-                            setSelectedCue({ sourcePath: cue.sourcePath, index: cue.index })
+                            // THE SAME THREE GESTURES AS THE TAB'S ROWS: Shift takes the run, Cmd/Ctrl toggles one.
+                            selectCue(ref, event.shiftKey ? 'range' : (event.metaKey || event.ctrlKey) ? 'toggle' : 'replace')
                             seekAtClientX(inside ? event.clientX : rect.left + rect.width / 2)
                           }}
                           onPointerDown={(event) => beginCueMove(event, cue)}
@@ -6953,6 +7153,7 @@ export const EditJobApp: React.FC = () => {
               collapsed={collapsedSections.includes('caption-cues')}
               onToggle={toggleSection}
             >
+            <div className="editor-note">&gt; CLICK A CUE TO PICK IT; SHIFT+CLICK OR SHIFT+UP/DOWN TAKES A RUN, CMD+CLICK ADDS ONE. CMD+M MERGES THE RUN; CMD+ENTER SPLITS THE CUE AT THE CARET IN ITS TEXT.</div>
             {captionTracks.map(({ sourcePath, track }) => {
               const sourceLength = sourceDuration(draft, sourcePath, undefined, resolveTiming)
               return (
@@ -6983,12 +7184,23 @@ export const EditJobApp: React.FC = () => {
                   </div>
                   {track.cues.length === 0 && <div className="editor-note">&gt; THIS TRACK HAS NO CUES. [+] ADDS ONE AT THE SKIMMER.</div>}
                   {track.cues.map((cue, index) => {
+                    const ref: CueRef = { sourcePath, index }
                     const active = selectedCue?.sourcePath === sourcePath && selectedCue.index === index
+                    const selected = isCueInHand(ref)
                     // A cue can be edited and still be off the timeline: its clip may be trimmed past it, or it
                     // may belong to footage this job does not use. GO says so rather than seeking nowhere.
                     const onTimeline = placedCues.some((candidate) => candidate.sourcePath === sourcePath && candidate.index === index)
                     return (
-                      <div className={`caption-row${active ? ' is-active' : ''}`} key={`${sourcePath}#${index}`}>
+                      <div
+                        className={`caption-row${selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
+                        key={`${sourcePath}#${index}`}
+                        onClick={(event) => {
+                          // A click on the row's own surface picks it; the fields and buttons inside it do their
+                          // own job. Shift takes the run and Cmd/Ctrl toggles one, the gestures a list uses.
+                          if ((event.target as HTMLElement).closest('input, textarea, button, select, .editor-select')) return
+                          selectCue(ref, event.shiftKey ? 'range' : (event.metaKey || event.ctrlKey) ? 'toggle' : 'replace')
+                        }}
+                      >
                         <div className="caption-row-head">
                           <NumberField
                             className="caption-time"
@@ -7023,6 +7235,23 @@ export const EditJobApp: React.FC = () => {
                           placeholder="CAPTION TEXT"
                           aria-label={`Caption ${index + 1} text`}
                           onChange={(event) => writeCue(sourcePath, index, { ...cue, text: event.target.value })}
+                          // REACHING FOR THE WORDS PUTS THE CUE IN HAND, so the toolbar and the shortcuts act on
+                          // the field being typed in without a second click on the row. A cue already inside a RUN
+                          // only takes the FOCUS — collapsing the run because its words were clicked would undo
+                          // the selection the reader had just made.
+                          onFocus={() => {
+                            if (isCueInHand(ref)) setSelectedCue(ref)
+                            else selectCue(ref)
+                          }}
+                          onKeyDown={(event) => {
+                            // CMD+ENTER SPLITS AT THE CARET. The caret is the field's, so this is the one place the
+                            // gesture can be made; the global handler cannot see it while a field has the keys.
+                            if ((event.metaKey || event.ctrlKey) && (event.key === 'Enter' || event.code === 'NumpadEnter')) {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              splitCueAtCaret(event.currentTarget.selectionStart)
+                            }
+                          }}
                         />
                       </div>
                     )

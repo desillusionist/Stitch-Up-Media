@@ -44,6 +44,8 @@ const applied: unknown[] = []
 const savedSettings: unknown[] = []
 /** What the next file picker answers with, so a drive can add an AUDIO file rather than the video fixture. */
 let nextSelection: string[] | null = null
+/** The editor-shortcut listeners main's `before-input-event` wakes — Cmd+M arrives this way in the packaged window. */
+const shortcutListeners: Array<(name: string) => void> = []
 const bridge = {
   getSettings: async () => ({
     maxConcurrentTasks: 1, useHardwareAcceleration: false, notifyOnCompletion: false,
@@ -57,6 +59,7 @@ const bridge = {
   onSourceTiming: () => () => undefined,
   onSequencePreviewReady: () => () => undefined,
   onQueueFinished: () => () => undefined,
+  onEditorShortcut: (callback: (name: string) => void) => { shortcutListeners.push(callback); return () => undefined },
   probeMedia: async (path: string) => (String(path) === '/tmp/take.wav'
     ? { format: 'wav', duration: 3, size: 0, bitrate: 0, videoStreams: [], audioStreams: [{ codec: 'pcm_s16le', channels: 2, sampleRate: 48000 }] }
     : /[.](png|jpe?g|gif|tiff?|bmp|webp|heic|heif|avif)$/i.test(String(path))
@@ -90,6 +93,8 @@ const bridge = {
 // bridge and a stub is deliberately not that: it answers the calls the editor makes on mount and
 // nothing else, which is what "the render does not depend on IPC" is meant to demonstrate.
 ;(window as unknown as { electronAPI: unknown }).electronAPI = bridge
+/** What main's `before-input-event` does when Cmd+M is pressed in the packaged window. */
+;(window as unknown as Record<string, unknown>).__EDITOR_SHORTCUT = (name: string) => shortcutListeners.forEach((callback) => callback(name))
 
 /**
  * The real clip the harness generated, so the monitor's element actually decodes one and reports its size.
@@ -253,7 +258,7 @@ const host = document.createElement('div')
 document.body.appendChild(host)
 createRoot(host).render(React.createElement(EditJobApp))
 
-const result: { errors: string[]; waiting?: unknown; rendered?: unknown; audio?: unknown; stitch?: unknown; cover?: unknown; reentry?: unknown; imageOutput?: unknown; depth?: unknown; videoToAudio?: unknown; scrub?: unknown; preview?: unknown; previewChrome?: unknown; speedWheel?: unknown; scrubReadout?: unknown; zoomPanel?: unknown; stampEditor?: unknown; transportIcons?: unknown; scrubWheel?: unknown; imageSource?: unknown; imageSequence?: unknown; duplicate?: unknown; copyFraming?: unknown; timelineGestures?: unknown; timelineSourceCommands?: unknown; timelineDuplicate?: unknown; copyNumbers?: unknown; splitView?: unknown; audioLane?: unknown; quickLookMerge?: unknown; clipRepairs?: unknown; replaceBlank?: unknown; replaceSilence?: unknown; replaceMixed?: unknown; stampMenu?: unknown; modeChange?: unknown; emptyLane?: unknown; audioAsk?: unknown; soundStitchAdd?: unknown; trackDelete?: unknown; keepIt?: unknown; audioFadePreview?: unknown; pinch?: unknown; customFrame?: unknown; clipMute?: unknown; soundClipMute?: unknown; comboMute?: unknown; videoAdd?: unknown; stitchMute?: unknown; seqMute?: unknown; comboMode?: unknown; trackOutput?: unknown; embeddedAudio?: unknown; soundLevel?: unknown; trackGain?: unknown; timelineGroups?: unknown; splitClip?: unknown; captions?: unknown; take?: unknown; blankPreview?: unknown } = { errors }
+const result: { errors: string[]; waiting?: unknown; rendered?: unknown; audio?: unknown; stitch?: unknown; cover?: unknown; reentry?: unknown; imageOutput?: unknown; depth?: unknown; videoToAudio?: unknown; scrub?: unknown; preview?: unknown; previewChrome?: unknown; speedWheel?: unknown; scrubReadout?: unknown; zoomPanel?: unknown; stampEditor?: unknown; transportIcons?: unknown; scrubWheel?: unknown; imageSource?: unknown; imageSequence?: unknown; duplicate?: unknown; copyFraming?: unknown; timelineGestures?: unknown; timelineSourceCommands?: unknown; timelineDuplicate?: unknown; copyNumbers?: unknown; splitView?: unknown; audioLane?: unknown; quickLookMerge?: unknown; clipRepairs?: unknown; replaceBlank?: unknown; replaceSilence?: unknown; replaceMixed?: unknown; stampMenu?: unknown; modeChange?: unknown; emptyLane?: unknown; audioAsk?: unknown; soundStitchAdd?: unknown; trackDelete?: unknown; keepIt?: unknown; audioFadePreview?: unknown; pinch?: unknown; customFrame?: unknown; clipMute?: unknown; soundClipMute?: unknown; comboMute?: unknown; videoAdd?: unknown; stitchMute?: unknown; seqMute?: unknown; comboMode?: unknown; trackOutput?: unknown; embeddedAudio?: unknown; soundLevel?: unknown; trackGain?: unknown; timelineGroups?: unknown; splitClip?: unknown; captions?: unknown; take?: unknown; cueRun?: unknown; blankPreview?: unknown } = { errors }
 const carries = window as unknown as Record<string, unknown>
 carries.__MOUNT_RESULT = result
 carries.__MOUNT_DONE = false
@@ -2924,6 +2929,87 @@ const drive = async () => {
     patchTracks: takePatch?.additionalAudioTracks?.length ?? null,
     patchPath: takePatch?.additionalAudioTracks?.[0]?.path ?? null,
     patchOffset: takePatch?.additionalAudioTracks?.[0]?.offset ?? null,
+  }
+
+  // THE CUES IN HAND, on a FRESH arrival of the subtitle job — the pass above removed its cues one at a time. A run
+  // is selected four ways, extended by Shift+Up/Down, merged with Cmd+M, and split at a caret with Cmd+Enter.
+  flushEdits()
+  await wait(200)
+  arrive(subtitleTask, 'caption-run')
+  await wait(800)
+  clickTab('CAPTIONS')
+  await wait(200)
+  const cueRows = () => [...document.querySelectorAll('.caption-row')] as HTMLElement[]
+  const rowTexts = () => cueRows().map((row) => (row.querySelector('.caption-text') as HTMLTextAreaElement | null)?.value ?? null)
+  const selectedRows = () => document.querySelectorAll('.caption-row.is-selected').length
+  const activeRow = () => cueRows().findIndex((row) => row.classList.contains('is-active'))
+  const clickRow = (index: number, init: MouseEventInit = {}) => {
+    cueRows()[index]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }))
+  }
+  clickRow(0)
+  await wait(120)
+  const oneInHand = { selected: selectedRows(), active: activeRow() }
+  clickRow(1, { metaKey: true })
+  await wait(120)
+  const twoInHand = { selected: selectedRows(), active: activeRow() }
+  clickRow(1, { metaKey: true })
+  await wait(120)
+  const toggledOff = { selected: selectedRows(), active: activeRow() }
+  clickRow(0)
+  await wait(100)
+  clickRow(1, { shiftKey: true })
+  await wait(120)
+  const runByShiftClick = { selected: selectedRows(), active: activeRow() }
+  clickRow(0)
+  await wait(100)
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true }))
+  await wait(120)
+  const runByShiftArrow = { selected: selectedRows(), active: activeRow() }
+  // CMD+ENTER AT THE CARET: 'FIRST CAPTION' broken before CAPTION, its times divided the same way. The row is
+  // picked first (which is what a reader does), then its field takes the caret, so the handler is holding THIS cue.
+  clickRow(0)
+  await wait(150)
+  const fieldNow = cueRows()[0]?.querySelector('.caption-text') as HTMLTextAreaElement | null
+  fieldNow?.focus()
+  fieldNow?.setSelectionRange(6, 6)
+  await wait(40)
+  fieldNow?.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))
+  await wait(250)
+  const afterSplit = {
+    rows: cueRows().length,
+    texts: rowTexts(),
+    times: [...document.querySelectorAll('.caption-time')].map((field) => (field as HTMLInputElement).value),
+    selected: selectedRows(),
+  }
+  // CMD+M: the two halves become one cue again, its words on two lines. In the PACKAGED window the key never reaches
+  // the page — macOS owns it for MINIMISE — so main suppresses that and sends `editor-shortcut`; this drives the
+  // same path through the preload subscription.
+  clickRow(0)
+  await wait(100)
+  clickRow(1, { shiftKey: true })
+  await wait(120)
+  ;(window as unknown as { __EDITOR_SHORTCUT?: (name: string) => void }).__EDITOR_SHORTCUT?.('merge-cues')
+  await wait(250)
+  const afterMerge = {
+    rows: cueRows().length,
+    texts: rowTexts(),
+    times: [...document.querySelectorAll('.caption-time')].map((field) => (field as HTMLInputElement).value),
+    selected: selectedRows(),
+  }
+  const applyRun = [...document.querySelectorAll('.editor-actions button')].find((button) => button.textContent?.trim() === 'APPLY') as HTMLButtonElement | undefined
+  applyRun?.click()
+  await wait(300)
+  const runPatch = applied[applied.length - 1] as { subtitles?: Record<string, { cues: Array<{ start: number; end: number; text: string }> }> } | undefined
+  result.cueRun = {
+    oneInHand,
+    twoInHand,
+    toggledOff,
+    runByShiftClick,
+    runByShiftArrow,
+    afterSplit,
+    afterMerge,
+    shortcutSubscribed: shortcutListeners.length,
+    patchCues: runPatch?.subtitles?.[CLIP_FIXTURE]?.cues ?? null,
   }
 
   ;(window as unknown as Record<string, unknown>).__MOUNT_DONE = true

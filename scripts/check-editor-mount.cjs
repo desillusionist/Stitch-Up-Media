@@ -1328,6 +1328,29 @@ app.whenReady().then(async () => {
       if (take.patchTracks !== 1 || take.patchPath !== '/tmp/take.wav') problems.push(`the take did not reach the job as a track: ${JSON.stringify(take.patchTracks)} ${JSON.stringify(take.patchPath)}`)
       if (!(Number(take.patchOffset) > 0)) problems.push(`the take's track reached the queue at offset ${JSON.stringify(take.patchOffset)}`)
     }
+    // THE CUES IN HAND: four ways to select a run, Shift+Up/Down, Cmd+M and Cmd+Enter.
+    const cueRun = result.cueRun
+    if (!cueRun) problems.push('the caption-run drive reported nothing')
+    else {
+      if (cueRun.oneInHand?.selected !== 1 || cueRun.oneInHand?.active !== 0) problems.push(`a plain click left ${JSON.stringify(cueRun.oneInHand)} in hand`)
+      if (cueRun.twoInHand?.selected !== 2) problems.push(`Cmd+click left ${JSON.stringify(cueRun.twoInHand)} in hand rather than two cues`)
+      if (cueRun.toggledOff?.selected !== 1) problems.push(`Cmd+clicking a second time left ${JSON.stringify(cueRun.toggledOff)} in hand rather than one`)
+      if (cueRun.runByShiftClick?.selected !== 2) problems.push(`Shift+click took ${JSON.stringify(cueRun.runByShiftClick)} rather than a run of two`)
+      if (cueRun.runByShiftArrow?.selected !== 2 || cueRun.runByShiftArrow?.active !== 1) problems.push(`Shift+ArrowDown took ${JSON.stringify(cueRun.runByShiftArrow)} rather than a run of two ending on the second cue`)
+      const split = cueRun.afterSplit || {}
+      if (split.rows !== 3) problems.push(`Cmd+Enter left ${JSON.stringify(split.rows)} cue row(s) rather than three`)
+      const splitTexts = split.texts || []
+      if (splitTexts[0] !== 'FIRST' || splitTexts[1] !== 'CAPTION') problems.push(`the split wrote ${JSON.stringify(splitTexts)} rather than FIRST then CAPTION`)
+      const splitTimes = split.times || []
+      if (String(splitTimes[1]) !== String(splitTimes[2])) problems.push(`the split halves do not meet: ${JSON.stringify(splitTimes[1])} then ${JSON.stringify(splitTimes[2])}`)
+      const merged = cueRun.afterMerge || {}
+      if (merged.rows !== 2) problems.push(`Cmd+M left ${JSON.stringify(merged.rows)} cue row(s) rather than two`)
+      if (String((merged.texts || [])[0]) !== 'FIRST\nCAPTION') problems.push(`the merge wrote ${JSON.stringify((merged.texts || [])[0])} rather than the two halves on two lines`)
+      if (String((merged.times || [])[0]) !== '00:00:01,000' || String((merged.times || [])[1]) !== '00:00:03,000') problems.push(`the merge kept ${JSON.stringify((merged.times || []).slice(0, 2))} rather than 1.000 to 3.000`)
+      if (cueRun.shortcutSubscribed !== 1) problems.push(`the window subscribed ${JSON.stringify(cueRun.shortcutSubscribed)} editor-shortcut listener(s) rather than one`)
+      const cuePatch = cueRun.patchCues || []
+      if (cuePatch.length !== 2 || cuePatch[0]?.text !== 'FIRST\nCAPTION' || Math.abs(cuePatch[0].start - 1) > 0.001 || Math.abs(cuePatch[0].end - 3) > 0.001) problems.push(`the merged cue did not reach the queue: ${JSON.stringify(cuePatch[0])}`)
+    }
     if (result.errors && result.errors.length) problems.push(...result.errors.map((error) => 'the page threw: ' + error))
   }
   console.log(JSON.stringify(result, null, 2))
