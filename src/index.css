@@ -139,8 +139,12 @@ aside { box-shadow: -10px 0 24px rgba(0,0,0,.35) !important; }
 .disabled-note { padding: 10px 0; color: var(--ui-muted); font-size: 10px; }
 .status-panel { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px; margin-top: 12px; }
 .status-panel strong { display: block; color: var(--ui-accent); margin-top: 5px; }
-.dither-progress { grid-column: 1 / -1; height: 12px; border: 1px solid var(--ui-border); background: repeating-linear-gradient(90deg, var(--ui-panel-inset) 0 3px, var(--ui-border-dim) 3px 5px); }
-.dither-progress i { display: block; height: 100%; background: repeating-linear-gradient(135deg, var(--ui-accent) 0 3px, transparent 3px 5px); }
+/* THE QUEUE CARD'S PROGRESS IS A CHARGING BATTERY. The track is a row of cells — a dark cell and a separator — and
+   the filled part INVERTS them: every cell it has reached is solid accent, with the separator still showing between,
+   so the bar reads as discrete blocks of charge rather than a diagonal hatch. The two gradients share the same 6px
+   period from the same edge, so a filled cell sits exactly on the cell it replaces. */
+.dither-progress { grid-column: 1 / -1; height: 12px; border: 1px solid var(--ui-border); background: repeating-linear-gradient(90deg, var(--ui-panel-inset) 0 4px, var(--ui-border-dim) 4px 6px); }
+.dither-progress i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--ui-accent) 0 4px, transparent 4px 6px); }
 .detail-empty { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px dashed var(--ui-border); color: var(--ui-muted); text-align: center; }
 .pixel-media { color: var(--ui-accent); font-size: 26px; line-height: .8; margin-bottom: 18px; }
 .detail-empty h2 { color: var(--ui-foreground) !important; font-size: 13px; }
@@ -1078,6 +1082,16 @@ button:hover { box-shadow: none !important; text-shadow: none !important; }
 .caption-language-select { width: 96px; }
 .caption-add { flex: 0 0 auto; margin-left: auto; padding: 4px 7px; color: var(--ui-accent); background: transparent; border: 1px solid var(--ui-border); font-size: 9px; }
 .caption-add:hover { border-color: var(--ui-accent); }
+/* THE CUES PANE'S SEARCH. A compact line above the tracks: the field, how many cues it finds, and a mark to clear
+   it. It filters the ROWS drawn and never touches the track, so nothing is hidden from the export. */
+.caption-search { display: flex; align-items: center; gap: 6px; }
+.caption-search-field { position: relative; flex: 1 1 auto; min-width: 0; }
+.caption-search-input { width: 100%; box-sizing: border-box; height: 24px; padding: 0 22px 0 7px; color: var(--ui-foreground); background: var(--ui-panel); border: 1px solid var(--ui-border); font-family: inherit; font-size: 9px; letter-spacing: .05em; }
+.caption-search-input::placeholder { color: var(--ui-muted); }
+.caption-search-input:focus { border-color: var(--ui-accent); outline: 0; }
+.caption-search-clear { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; padding: 0; color: var(--ui-muted); background: transparent; border: 0; font-family: inherit; font-size: 10px; line-height: 1; }
+.caption-search-clear:hover { color: var(--ui-accent); }
+.caption-search-count { flex: 0 0 auto; color: var(--ui-muted); font-size: 8px; letter-spacing: .06em; white-space: nowrap; }
 .caption-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 6px; background: var(--ui-panel-inset); border: 1px solid var(--ui-border-dim); min-width: 0; }
 /* THE MINIMUM SIZE IS THE ONE THAT MATTERED. As a grid item, a row's automatic minimum is its MIN-CONTENT — and a
    min-content built from two time fields' intrinsic widths and four buttons measured 342.8px against a 301px track,

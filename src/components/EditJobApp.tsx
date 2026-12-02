@@ -602,6 +602,11 @@ export const EditJobApp: React.FC = () => {
    */
   const [selectedCue, setSelectedCue] = useState<CueRef | null>(null)
   /**
+   * What the CUES pane is being searched for. A way of LOOKING at the list — it filters the rows drawn, never the
+   * track — so it is not in the draft, not in the patch and not undone.
+   */
+  const [cueQuery, setCueQuery] = useState('')
+  /**
    * Every cue in hand, as one list. A single click makes a list of one; Shift extends a run inside one track and
    * Cmd/Ctrl toggles one cue, so MERGE and the row highlighting read one list rather than a special case.
    */
@@ -3907,6 +3912,13 @@ export const EditJobApp: React.FC = () => {
       return [{ sourcePath, track }]
     })
   })()
+  /** The CUES pane's search, folded once per render: its text, how many cues it finds, and how many are in all. */
+  const cueQueryText = cueQuery.trim().toLowerCase()
+  const cueMatches = (text: string) => !cueQueryText || text.toLowerCase().includes(cueQueryText)
+  const cueTotal = captionTracks.reduce((sum, { track }) => sum + track.cues.length, 0)
+  const cueFound = cueQueryText
+    ? captionTracks.reduce((sum, { track }) => sum + track.cues.filter((cue) => cueMatches(cue.text)).length, 0)
+    : cueTotal
   /**
    * Whether the export will carry the captions, and in what — the one answer the EXPORT tab states.
    *
@@ -7154,8 +7166,31 @@ export const EditJobApp: React.FC = () => {
               onToggle={toggleSection}
             >
             <div className="editor-note">&gt; CLICK A CUE TO PICK IT; SHIFT+CLICK OR SHIFT+UP/DOWN TAKES A RUN, CMD+CLICK ADDS ONE. CMD+M MERGES THE RUN; CMD+ENTER SPLITS THE CUE AT THE CARET IN ITS TEXT.</div>
+            {/* THE CUES PANE'S SEARCH. A compact field that narrows the rows as they are drawn — it never changes a
+                cue and never reaches the export — with the match count beside it and a mark to clear it. */}
+            <div className="caption-search">
+              <div className="caption-search-field">
+                <input
+                  className="caption-search-input"
+                  type="text"
+                  value={cueQuery}
+                  onChange={(event) => setCueQuery(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setCueQuery('') } }}
+                  placeholder="SEARCH CUES"
+                  aria-label="Search captions by their text"
+                  spellCheck={false}
+                />
+                {cueQuery && <button className="caption-search-clear" onClick={() => setCueQuery('')} aria-label="Clear the caption search" title="Clear the search">x</button>}
+              </div>
+              <span className="caption-search-count">{cueQueryText ? `${cueFound} OF ${cueTotal}` : `${cueTotal} CUE(S)`}</span>
+            </div>
             {captionTracks.map(({ sourcePath, track }) => {
               const sourceLength = sourceDuration(draft, sourcePath, undefined, resolveTiming)
+              const visible = track.cues
+                .map((cue, index) => ({ cue, index }))
+                .filter(({ cue }) => cueMatches(cue.text))
+              // A track with nothing to show while a search is on is left out rather than drawn as an empty heading.
+              if (cueQueryText && !visible.length) return null
               return (
                 <div className="caption-track" key={sourcePath}>
                   <div className="caption-track-head">
@@ -7164,7 +7199,7 @@ export const EditJobApp: React.FC = () => {
                     <button className="caption-add" onClick={() => addCue(sourcePath)} title="Add a caption at the skimmer, two seconds long">[+]</button>
                   </div>
                   <div className="caption-track-facts">
-                    <span>{track.format.toUpperCase()} | {track.cues.length} CUE(S){sourceLength > 0 ? ` OF ${stamp(sourceLength)}` : ''}</span>
+                    <span>{track.format.toUpperCase()} | {cueQueryText ? `${visible.length} OF ${track.cues.length}` : track.cues.length} CUE(S){sourceLength > 0 ? ` OF ${stamp(sourceLength)}` : ''}</span>
                     {/* THE LANGUAGE. Only drawn when the clip actually has more than one subtitle file beside it — a
                         selector with a single choice is a control that can only do nothing. The label is the
                         language tag the file carries (its extension when it carries none), and choosing another
@@ -7183,7 +7218,7 @@ export const EditJobApp: React.FC = () => {
                     )}
                   </div>
                   {track.cues.length === 0 && <div className="editor-note">&gt; THIS TRACK HAS NO CUES. [+] ADDS ONE AT THE SKIMMER.</div>}
-                  {track.cues.map((cue, index) => {
+                  {visible.map(({ cue, index }) => {
                     const ref: CueRef = { sourcePath, index }
                     const active = selectedCue?.sourcePath === sourcePath && selectedCue.index === index
                     const selected = isCueInHand(ref)
@@ -7259,6 +7294,7 @@ export const EditJobApp: React.FC = () => {
                 </div>
               )
             })}
+            {cueQueryText && cueFound === 0 && <div className="editor-note">&gt; NO CAPTION MATCHES {cueQuery.trim().toUpperCase()}.</div>}
             </EditorGroup>}
             <div className="editor-note">&gt; {captionTracks.length > 0
               ? burnOn

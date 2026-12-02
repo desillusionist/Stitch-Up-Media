@@ -1351,6 +1351,17 @@ app.whenReady().then(async () => {
       const cuePatch = cueRun.patchCues || []
       if (cuePatch.length !== 2 || cuePatch[0]?.text !== 'FIRST\nCAPTION' || Math.abs(cuePatch[0].start - 1) > 0.001 || Math.abs(cuePatch[0].end - 3) > 0.001) problems.push(`the merged cue did not reach the queue: ${JSON.stringify(cuePatch[0])}`)
     }
+    // THE CUES SEARCH: it narrows the rows, says how many it found, says when it found none, and clears.
+    const search = result.cueSearch
+    if (!search) problems.push('the cue search drive reported nothing')
+    else {
+      if (search.searchSecond?.rows !== 1) problems.push(`searching SECOND left ${JSON.stringify(search.searchSecond?.rows)} cue row(s) rather than one`)
+      if (String(search.searchSecond?.count) !== '1 OF 2') problems.push(`the search count reads ${JSON.stringify(search.searchSecond?.count)} rather than 1 OF 2`)
+      if (!String(search.searchSecond?.facts || '').includes('1 OF 2')) problems.push(`the track's facts read ${JSON.stringify(search.searchSecond?.facts)} rather than 1 OF 2 cues`)
+      if (search.searchNone?.rows !== 0) problems.push(`a search that matches nothing left ${JSON.stringify(search.searchNone?.rows)} cue row(s)`)
+      if (!String(search.searchNone?.note || '').includes('NO CAPTION MATCHES')) problems.push(`a search that matches nothing says ${JSON.stringify(search.searchNone?.note)}`)
+      if (search.searchCleared?.rows !== 2 || String(search.searchCleared?.count) !== '2 CUE(S)') problems.push(`clearing the search left ${JSON.stringify(search.searchCleared)}`)
+    }
     if (result.errors && result.errors.length) problems.push(...result.errors.map((error) => 'the page threw: ' + error))
   }
   console.log(JSON.stringify(result, null, 2))

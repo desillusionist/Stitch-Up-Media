@@ -258,7 +258,7 @@ const host = document.createElement('div')
 document.body.appendChild(host)
 createRoot(host).render(React.createElement(EditJobApp))
 
-const result: { errors: string[]; waiting?: unknown; rendered?: unknown; audio?: unknown; stitch?: unknown; cover?: unknown; reentry?: unknown; imageOutput?: unknown; depth?: unknown; videoToAudio?: unknown; scrub?: unknown; preview?: unknown; previewChrome?: unknown; speedWheel?: unknown; scrubReadout?: unknown; zoomPanel?: unknown; stampEditor?: unknown; transportIcons?: unknown; scrubWheel?: unknown; imageSource?: unknown; imageSequence?: unknown; duplicate?: unknown; copyFraming?: unknown; timelineGestures?: unknown; timelineSourceCommands?: unknown; timelineDuplicate?: unknown; copyNumbers?: unknown; splitView?: unknown; audioLane?: unknown; quickLookMerge?: unknown; clipRepairs?: unknown; replaceBlank?: unknown; replaceSilence?: unknown; replaceMixed?: unknown; stampMenu?: unknown; modeChange?: unknown; emptyLane?: unknown; audioAsk?: unknown; soundStitchAdd?: unknown; trackDelete?: unknown; keepIt?: unknown; audioFadePreview?: unknown; pinch?: unknown; customFrame?: unknown; clipMute?: unknown; soundClipMute?: unknown; comboMute?: unknown; videoAdd?: unknown; stitchMute?: unknown; seqMute?: unknown; comboMode?: unknown; trackOutput?: unknown; embeddedAudio?: unknown; soundLevel?: unknown; trackGain?: unknown; timelineGroups?: unknown; splitClip?: unknown; captions?: unknown; take?: unknown; cueRun?: unknown; blankPreview?: unknown } = { errors }
+const result: { errors: string[]; waiting?: unknown; rendered?: unknown; audio?: unknown; stitch?: unknown; cover?: unknown; reentry?: unknown; imageOutput?: unknown; depth?: unknown; videoToAudio?: unknown; scrub?: unknown; preview?: unknown; previewChrome?: unknown; speedWheel?: unknown; scrubReadout?: unknown; zoomPanel?: unknown; stampEditor?: unknown; transportIcons?: unknown; scrubWheel?: unknown; imageSource?: unknown; imageSequence?: unknown; duplicate?: unknown; copyFraming?: unknown; timelineGestures?: unknown; timelineSourceCommands?: unknown; timelineDuplicate?: unknown; copyNumbers?: unknown; splitView?: unknown; audioLane?: unknown; quickLookMerge?: unknown; clipRepairs?: unknown; replaceBlank?: unknown; replaceSilence?: unknown; replaceMixed?: unknown; stampMenu?: unknown; modeChange?: unknown; emptyLane?: unknown; audioAsk?: unknown; soundStitchAdd?: unknown; trackDelete?: unknown; keepIt?: unknown; audioFadePreview?: unknown; pinch?: unknown; customFrame?: unknown; clipMute?: unknown; soundClipMute?: unknown; comboMute?: unknown; videoAdd?: unknown; stitchMute?: unknown; seqMute?: unknown; comboMode?: unknown; trackOutput?: unknown; embeddedAudio?: unknown; soundLevel?: unknown; trackGain?: unknown; timelineGroups?: unknown; splitClip?: unknown; captions?: unknown; take?: unknown; cueRun?: unknown; cueSearch?: unknown; blankPreview?: unknown } = { errors }
 const carries = window as unknown as Record<string, unknown>
 carries.__MOUNT_RESULT = result
 carries.__MOUNT_DONE = false
@@ -3011,6 +3011,23 @@ const drive = async () => {
     shortcutSubscribed: shortcutListeners.length,
     patchCues: runPatch?.subtitles?.[CLIP_FIXTURE]?.cues ?? null,
   }
+  // THE CUES SEARCH, on the two cues the merge left: text narrows the rows, the count says how many of all, a query
+  // that finds nothing says so, and clearing brings the list back.
+  const searchField = document.querySelector('.caption-search-input') as HTMLInputElement | null
+  const searchRows = () => document.querySelectorAll('.caption-row').length
+  const searchCount = () => (document.querySelector('.caption-search-count') as HTMLElement | null)?.textContent?.trim() ?? null
+  const searchFacts = () => (document.querySelector('.caption-track-facts') as HTMLElement | null)?.textContent?.trim() ?? null
+  if (searchField) { setNativeValue(searchField, 'second'); await wait(200) }
+  const searchSecond = { rows: searchRows(), count: searchCount(), facts: searchFacts() }
+  if (searchField) { setNativeValue(searchField, 'zzz'); await wait(200) }
+  const searchNone = {
+    rows: searchRows(),
+    count: searchCount(),
+    note: [...document.querySelectorAll('.editor-note')].map((note) => note.textContent ?? '').find((text) => text.includes('NO CAPTION MATCHES')) ?? null,
+  }
+  if (searchField) { setNativeValue(searchField, ''); await wait(200) }
+  const searchCleared = { rows: searchRows(), count: searchCount() }
+  result.cueSearch = { searchSecond, searchNone, searchCleared }
 
   ;(window as unknown as Record<string, unknown>).__MOUNT_DONE = true
 }

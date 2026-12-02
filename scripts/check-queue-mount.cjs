@@ -187,6 +187,16 @@ app.whenReady().then(async () => {
       if (JSON.stringify(stopMenu.calls) !== JSON.stringify(['stop:queue-card-check'])) problems.push(`STOP ENCODING called ${JSON.stringify(stopMenu.calls)} rather than the stop handler once`)
       if (!stopMenu.menuClosed) problems.push('the job menu stayed open after STOP ENCODING was chosen')
     }
+    // THE PROGRESS BAR IS A CHARGING BATTERY: a row of cells in the track, and the fill inverts the cell it covers
+    // rather than drawing a diagonal hatch.
+    const bar = result.progressBar
+    if (!bar?.present) problems.push('a running card drew no progress bar')
+    else {
+      if (!/90deg/.test(String(bar.track))) problems.push(`the progress track's cells are drawn ${JSON.stringify(bar.track)}`)
+      if (!/90deg/.test(String(bar.fill))) problems.push(`the progress fill is drawn ${JSON.stringify(bar.fill)}`)
+      if (/135deg/.test(String(bar.fill))) problems.push(`the progress fill is still the diagonal hatch: ${JSON.stringify(bar.fill)}`)
+      if (!/width:\s*40%/.test(String(bar.width))) problems.push(`the progress fill is ${JSON.stringify(bar.width)} rather than 40% wide`)
+    }
     // THE CONTROLS THE PLATFORM PAINTS ARE TINTED. A checkbox and a range slider are drawn by the system, so
       // `accent-color` is the only thing that reaches them — and it was still the modern palette's Apple blue.
       const accent = settings.accentColor || {}

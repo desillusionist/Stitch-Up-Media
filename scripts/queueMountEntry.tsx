@@ -338,6 +338,15 @@ const drive = async () => {
     calls: stopCalls,
     menuClosed: !runningHost.querySelector('.job-context-menu'),
   }
+  // THE PROGRESS BAR ON A RUNNING CARD: a row of cells, filled by inverting them — never a diagonal hatch.
+  const barTrack = runningHost.querySelector('.dither-progress') as HTMLElement | null
+  const barFill = runningHost.querySelector('.dither-progress i') as HTMLElement | null
+  result.progressBar = {
+    present: Boolean(barTrack && barFill),
+    track: barTrack ? getComputedStyle(barTrack).backgroundImage : null,
+    fill: barFill ? getComputedStyle(barFill).backgroundImage : null,
+    width: barFill?.getAttribute('style') ?? null,
+  }
 
   ;(window as unknown as Record<string, unknown>).__QUEUE_DONE = true
 }
