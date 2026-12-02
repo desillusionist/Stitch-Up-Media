@@ -197,6 +197,13 @@ app.whenReady().then(async () => {
       if (/135deg/.test(String(bar.fill))) problems.push(`the progress fill is still the diagonal hatch: ${JSON.stringify(bar.fill)}`)
       if (!/width:\s*40%/.test(String(bar.width))) problems.push(`the progress fill is ${JSON.stringify(bar.width)} rather than 40% wide`)
     }
+    // A LONG DURATION IS AN HOUR-LONG TIMECODE, in the window's own HH:MM:SS.FF shape.
+    const longDuration = result.longDuration
+    if (!longDuration) problems.push('the long-duration drive reported nothing')
+    else {
+      if (longDuration.row !== '02:12:43.00') problems.push(`a 2:12:43 source row reads ${JSON.stringify(longDuration.row)}`)
+      if (longDuration.total !== '02:12:43.00') problems.push(`a 2:12:43 total reads ${JSON.stringify(longDuration.total)}`)
+    }
     // THE CONTROLS THE PLATFORM PAINTS ARE TINTED. A checkbox and a range slider are drawn by the system, so
       // `accent-color` is the only thing that reaches them — and it was still the modern palette's Apple blue.
       const accent = settings.accentColor || {}

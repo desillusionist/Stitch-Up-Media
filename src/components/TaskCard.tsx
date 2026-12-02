@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { FileVideo, FileAudio, FileImage, Film, Layers, CheckCircle2, AlertCircle, Clock, Loader2, Folder, ExternalLink } from 'lucide-react'
 import { QueueTask } from '../types'
 import { CaptionIcon } from './CaptionIcon'
-import { sourceFps, stillSecondsFor } from '../lib/timelineModel'
+import { sourceFps, stillSecondsFor, timecode } from '../lib/timelineModel'
+import type { RateInput } from '../lib/frameRate'
 import { clipIdAt, clipKey, copyLabelFor } from '../lib/clipIds'
 import { placeholderNamesInOrder } from '../lib/placeholder'
 import { sequenceLabel } from '../lib/sequenceLabel'
@@ -313,7 +314,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
     if (standaloneStill && !point) {
       return formatDuration(isStillOutput ? 0 : (isCoverAudioTask ? longestAudioDurationForDisplay : configuredStillDuration))
     }
-    return formatDuration(point ? Math.max(0, point.out - point.in) : sequence?.duration || sourceMetadata[`${source}#${index}`]?.duration || sourceDurations[`${source}#${index}`] || 0)
+    return formatDuration(point ? Math.max(0, point.out - point.in) : sequence?.duration || sourceMetadata[`${source}#${index}`]?.duration || sourceDurations[`${source}#${index}`] || 0, sequence?.fps ?? sourceMetadata[`${source}#${index}`]?.fps)
   }
   const sourceSegmentDurations = task.sourcePaths.map((source, index) => {
     const point = trimFor(source, index)
@@ -349,8 +350,15 @@ export const TaskCard: React.FC<TaskCardProps> = ({
     return `${(mb / 1024).toFixed(1)} GB`
   }
 
-  const formatDuration = (seconds?: number) => {
+  /** The rate an hour-long length counts frames in: the output's own, else the first source's, else 25. */
+  const durationRate: RateInput = task.preset.fps ?? task.preset.fpsRate ?? sourceMetadata[`${task.sourcePaths[0]}#0`]?.fps ?? 25
+  const formatDuration = (seconds?: number, rate?: RateInput) => {
     if (seconds == null || !Number.isFinite(seconds)) return ''
+    // AN HOUR IS WHERE MINUTES STOP BEING A LENGTH: `132:43` is a figure a reader has to divide in their head.
+    // From an hour on, the field wears the window's own timecode — HH:MM:SS.FF, the last field being SECONDS AND
+    // FRAMES at the rate given (the source's own for a source row, the output's otherwise) — so the queue and the
+    // editor's stamps read the same shape. Below an hour nothing changes.
+    if (seconds >= 3600) return timecode(seconds, rate ?? durationRate)
     const mins = Math.floor(seconds / 60)
     const secs = Math.floor(seconds % 60)
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
@@ -406,7 +414,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                 <span>{formatFps(task.sourceInfo.videoStreams[0].fps)} fps</span>
               )}
               {task.sourceInfo?.duration ? (
-                <span>{formatDuration(task.sourceInfo.duration)}</span>
+                <span>{formatDuration(task.sourceInfo.duration, task.sourceInfo.videoStreams?.[0]?.fps)}</span>
               ) : null}
               {task.sourceInfo?.size ? (
                 <span>{formatBytes(task.sourceInfo.size)}</span>
@@ -494,7 +502,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           const width = Number(seq?.pattern?.match(/%0(\d+)d/)?.[1] || 1)
           const lastName = seq?.files?.[seq.files.length - 1]?.split(/[\\/]/).pop() || ''
           const lastNum = lastName.match(/(\d+)(?=\.[^.]+$)/)?.[1] || String(seq?.startNumber ?? '')
-          return (<section><b>{seq ? 'IMAGE SEQUENCE' : 'IMAGE DETAILS'}</b><span>Dimensions: {dims || 'Unknown'}</span><span>Format: {format}</span><span>DPI: {item.info.dpi || 'Unknown'}</span><span>Color Profile: {item.info.colorProfile || item.info.pixelFormat || 'Unknown'}</span>{seq && <span>Range: {String(seq.startNumber).padStart(width, '0')}–{lastNum.padStart(width, '0')}</span>}{seq && <span>Frames: {seq.frameCount}{seq.hasGaps ? ` (${seq.missing?.length || 0} missing)` : ''}</span>}{seq && (() => { const presets = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]; const current = Number(seq.fps ?? 24); return <span>Frame Rate: <select className="mi-fps-select" value={String(current)} onChange={(event) => { const fps = Number(event.target.value); onChangeSourceTiming(task, item.source, { fps }); setMediaInfos((cur) => cur.map((entry) => entry.id === item.id ? { ...entry, info: { ...entry.info, sequence: { ...entry.info.sequence, fps, duration: seq.frameCount / fps } } } : entry)) }}>{presets.map((rate) => <option key={rate} value={String(rate)}>{rate}</option>)}{!presets.includes(current) && <option value={String(current)}>{current} (custom)</option>}</select> fps</span> })()}{!seq && (() => { const presets = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]; const current = Number(task.sourceMetadata?.[item.source]?.fps || task.preset.fps || 25); const seconds = stillSecondsFor(task, item.source); return <><span>Frame Rate: <select className="mi-fps-select" value={String(current)} onChange={(event) => onChangeSourceTiming(task, item.source, { fps: Number(event.target.value) })}>{presets.map((rate) => <option key={rate} value={String(rate)}>{rate}</option>)}{!presets.includes(current) && <option value={String(current)}>{current} (custom)</option>}</select> fps</span><span>Clip Length: <NumberField className="mi-fps-select" min={0.1} step={0.1} value={seconds} onValue={(value) => { if (value > 0) onChangeSourceTiming(task, item.source, { seconds: value }) }} /> s</span></> })()}{seq && <span>Duration: {seq.duration ? formatDuration(seq.duration) : 'Unknown'}</span>}{seq && <span>Total Size: {seq.totalSize ? formatBytes(Number(seq.totalSize)) : 'Unknown'}</span>}</section>)
+          return (<section><b>{seq ? 'IMAGE SEQUENCE' : 'IMAGE DETAILS'}</b><span>Dimensions: {dims || 'Unknown'}</span><span>Format: {format}</span><span>DPI: {item.info.dpi || 'Unknown'}</span><span>Color Profile: {item.info.colorProfile || item.info.pixelFormat || 'Unknown'}</span>{seq && <span>Range: {String(seq.startNumber).padStart(width, '0')}–{lastNum.padStart(width, '0')}</span>}{seq && <span>Frames: {seq.frameCount}{seq.hasGaps ? ` (${seq.missing?.length || 0} missing)` : ''}</span>}{seq && (() => { const presets = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]; const current = Number(seq.fps ?? 24); return <span>Frame Rate: <select className="mi-fps-select" value={String(current)} onChange={(event) => { const fps = Number(event.target.value); onChangeSourceTiming(task, item.source, { fps }); setMediaInfos((cur) => cur.map((entry) => entry.id === item.id ? { ...entry, info: { ...entry.info, sequence: { ...entry.info.sequence, fps, duration: seq.frameCount / fps } } } : entry)) }}>{presets.map((rate) => <option key={rate} value={String(rate)}>{rate}</option>)}{!presets.includes(current) && <option value={String(current)}>{current} (custom)</option>}</select> fps</span> })()}{!seq && (() => { const presets = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]; const current = Number(task.sourceMetadata?.[item.source]?.fps || task.preset.fps || 25); const seconds = stillSecondsFor(task, item.source); return <><span>Frame Rate: <select className="mi-fps-select" value={String(current)} onChange={(event) => onChangeSourceTiming(task, item.source, { fps: Number(event.target.value) })}>{presets.map((rate) => <option key={rate} value={String(rate)}>{rate}</option>)}{!presets.includes(current) && <option value={String(current)}>{current} (custom)</option>}</select> fps</span><span>Clip Length: <NumberField className="mi-fps-select" min={0.1} step={0.1} value={seconds} onValue={(value) => { if (value > 0) onChangeSourceTiming(task, item.source, { seconds: value }) }} /> s</span></> })()}{seq && <span>Duration: {seq.duration ? formatDuration(seq.duration, seq.fps) : 'Unknown'}</span>}{seq && <span>Total Size: {seq.totalSize ? formatBytes(Number(seq.totalSize)) : 'Unknown'}</span>}</section>)
         }
         if (item.info.videoStreams?.length > 0) return (<section><b>VIDEO DETAILS</b><span>Resolution: {vstream?.resolution || 'Unknown'}</span><span>Codec: {vstream?.codec || 'Unknown'}</span><span>Frame Rate: {vstream?.fps ? `${formatFps(vstream.fps)} fps` : 'Unknown'}</span><span>Data Rate: {vstream?.bitrate || 'Unknown'}</span></section>)
         return null

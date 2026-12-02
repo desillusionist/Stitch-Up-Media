@@ -347,6 +347,21 @@ const drive = async () => {
     fill: barFill ? getComputedStyle(barFill).backgroundImage : null,
     width: barFill?.getAttribute('style') ?? null,
   }
+  // A DURATION OVER AN HOUR READS AS TIME, NOT AS ENDLESS MINUTES. A trim of 7,963 s (2:12:43) is enough to take
+  // the row and the total out of MM:SS without waiting on a probe.
+  const longHost = document.createElement('div')
+  document.body.appendChild(longHost)
+  createRoot(longHost).render(React.createElement(TaskCard, {
+    ...props,
+    task: { ...task, id: 'queue-long-check', trimPoints: { [`${task.sourcePaths[0]}#0`]: { in: 0, out: 7963 } } },
+  }))
+  await wait(150)
+  window.dispatchEvent(new Event('queue-expand-all'))
+  await wait(200)
+  result.longDuration = {
+    row: longHost.querySelector('.source-row .source-duration-column')?.textContent?.trim() ?? null,
+    total: longHost.querySelector('.source-total .source-duration-column')?.textContent?.trim() ?? null,
+  }
 
   ;(window as unknown as Record<string, unknown>).__QUEUE_DONE = true
 }
