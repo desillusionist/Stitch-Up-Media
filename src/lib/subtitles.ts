@@ -317,6 +317,13 @@ export const captionColorValue = (color: CaptionStyle['color']): string =>
   (CAPTION_COLORS.find((choice) => choice.value === color) ?? CAPTION_COLORS[0]).css
 
 /**
+ * How much of the picture a caption may occupy, in per cent of its width — the same 90 the monitor uses as its
+ * `max-width`. The ASS style carries it as left and right margins, which is what libass measures a line against
+ * when it wraps it.
+ */
+const CAPTION_MARGIN = 5
+
+/**
  * A caption style as an ASS STYLE LINE, for a DRAWN-in caption.
  *
  * The monitor draws captions in CSS; the encoder draws them with libass, and the two do not share a units system.
@@ -349,7 +356,7 @@ export const burnInStyle = (style: CaptionStyle): string => {
     '&H00000000&',
     style.background ? '&H80000000&' : '&HFF000000&',
     style.bold ? '-1' : '0', '0', '0', '0', '100', '100', '0', '0',
-    style.background ? '4' : '1', '1', '0', '2', '0', '0', '0', '1',
+    style.background ? '4' : '1', '1', '0', '2', String(Math.round(CAPTION_MARGIN * 3.84)), String(Math.round(CAPTION_MARGIN * 3.84)), '0', '1',
   ].join(',')
 }
 
@@ -382,7 +389,10 @@ export const toAss = (cues: SubtitleCue[], style: CaptionStyle): string => {
     'ScriptType: v4.00+',
     'PlayResX: 384',
     'PlayResY: 288',
-    'WrapStyle: 2',
+    // SMART WRAPPING, not "no wrapping": libass only breaks a line at an explicit `\N` under `WrapStyle: 2`, so a
+    // long cue was drawn as ONE line across the whole frame and cut off at both edges. `0` breaks on words to fit
+    // the margins, which is what the monitor's `max-width` does.
+    'WrapStyle: 0',
     'ScaledBorderAndShadow: yes',
     '',
     '[V4+ Styles]',

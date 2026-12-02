@@ -3282,10 +3282,14 @@ void (async () => {
   // A BURNED CAPTION IS DRAWN BY LIBASS, not by the window's CSS, so the look has to be translated: a size that is a
   // share of the picture becomes a figure on libass's 384x288 script, and the colours become ASS's `&HBBGGRR&`.
   // The POSITION cannot go in a style at all — libass places a line with `\an` and `\pos` — so each cue carries it.
-  check('a burned caption asks libass for the same look', burnInStyle(DEFAULT_CAPTION_STYLE), 'Default,Arial,17,&H00FFFFFF&,&H000000FF&,&H00000000&,&H80000000&,0,0,0,0,100,100,0,0,4,1,0,2,0,0,0,1')
-  check('bold, amber and no box are written as libass reads them', burnInStyle({ ...DEFAULT_CAPTION_STYLE, bold: true, color: 'amber', background: false, size: 10 }), 'Default,Arial,29,&H004DB8FF&,&H000000FF&,&H00000000&,&HFF000000&,-1,0,0,0,100,100,0,0,1,1,0,2,0,0,0,1')
+  check('a burned caption asks libass for the same look', burnInStyle(DEFAULT_CAPTION_STYLE), 'Default,Arial,17,&H00FFFFFF&,&H000000FF&,&H00000000&,&H80000000&,0,0,0,0,100,100,0,0,4,1,0,2,19,19,0,1')
+  check('bold, amber and no box are written as libass reads them', burnInStyle({ ...DEFAULT_CAPTION_STYLE, bold: true, color: 'amber', background: false, size: 10 }), 'Default,Arial,29,&H004DB8FF&,&H000000FF&,&H00000000&,&HFF000000&,-1,0,0,0,100,100,0,0,1,1,0,2,19,19,0,1')
   const burnedAss = toAss([{ start: 1.5, end: 3.25, text: 'Hello\nthere' }], DEFAULT_CAPTION_STYLE)
+  // A LONG CUE WRAPS, and libass only does that under WrapStyle 0: under 2 it breaks at an explicit `\N` alone, which
+  // drew one line across the whole frame and cut it off at both edges. The 19-unit side margins are the 90% of the
+  // picture the monitor's own `max-width` gives the words.
   check('a burned cue is an ASS event at the style\u2019s own place', burnedAss.includes('Dialogue: 0,0:00:01.50,0:00:03.25,Default,,0,0,0,,{\\an2\\pos(192,265)}Hello\\Nthere'), true)
+  check('and the script wraps a long line inside the picture', [burnedAss.includes('WrapStyle: 0'), burnInStyle(DEFAULT_CAPTION_STYLE).endsWith(',2,19,19,0,1')], [true, true])
   check('and the script is the one the figures are shares of', ['PlayResX: 384', 'PlayResY: 288'].every((line) => burnedAss.includes(line)), true)
   check('a left-aligned caption anchors its left edge on X', toAss([{ start: 0, end: 1, text: 'x' }], { ...DEFAULT_CAPTION_STYLE, align: 'left', x: 0, y: 10 }).includes('{\\an1\\pos(0,29)}'), true)
   check('and a right-aligned one its right edge', toAss([{ start: 0, end: 1, text: 'x' }], { ...DEFAULT_CAPTION_STYLE, align: 'right', x: 100, y: 100 }).includes('{\\an3\\pos(384,288)}'), true)

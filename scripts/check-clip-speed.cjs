@@ -104,6 +104,36 @@ const whiteBottomPixels = async (file, time) => {
   return count
 }
 
+/**
+ * Where the caption's pale ink sits in one frame, and how many separate lines it forms.
+ *
+ * The fixture is RED, so a pale pixel is the caption's own white type. A line here is a run of rows holding ink
+ * separated from the next by empty rows — which is what says a long cue was WRAPPED rather than drawn as one line:
+ * one line that runs off the frame is pale at the very edges, and that is what `clipped` reports.
+ */
+const whiteBox = async (file, time, width = 320, height = 240) => {
+  const raw = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', String(time), '-i', file, '-frames:v', '1', '-vf', `scale=${width}:${height}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' })
+  let minX = width, maxX = -1
+  const rows = new Set()
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 3
+      if (raw[at] > 140 && raw[at + 1] > 140 && raw[at + 2] > 140) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        rows.add(y)
+      }
+    }
+  }
+  let lines = 0
+  let last = -2
+  for (const y of [...rows].sort((a, b) => a - b)) {
+    if (y > last + 1) lines++
+    last = y
+  }
+  return { minX, maxX, lines, clipped: maxX < 0 || minX <= 1 || maxX >= width - 2 }
+}
+
 /** Runs one stitch to completion and hands back the file it wrote. */
 const stitch = (sources, outputFilename, sourceSpeed, sourceFps, extra) => new Promise((resolve, reject) => {
   const engine = new FFmpegEngine()
@@ -240,6 +270,15 @@ const volumeAt = (file, at, length = 0.4, stream = 0) => new Promise((resolve, r
   const notBurned = await stitch([red], 'not-burned.mp4', undefined, undefined, { subtitles: burning })
   check('the same job without burn-in writes the stream instead', await subtitleCodecOf(notBurned), 'mov_text')
   check('and leaves the picture red', (await whiteBottomPixels(notBurned, 1)) < 5, true)
+  // A LONG CUE HAS TO WRAP. libass only breaks a line at an explicit `\N` under `WrapStyle: 2`, so this used to be
+  // drawn as one line across the whole frame and cut off at both edges — measured at 1280x720: ink on every pixel of
+  // the frame's width, clipped left and right. The script wraps now, and the frame says so: two lines, neither edge inked.
+  const longCue = 'Мы как раз встречаем нашего духовного брата Манаса Кришну Прабху. Это очень длинная субтитра для проверки переноса строк.'
+  const longBurning = { [red]: { path: `${red}.srt`, format: 'srt', cues: [{ start: 0, end: 2, text: longCue }] } }
+  const longBurned = await stitch([red], 'burned-long.mp4', undefined, undefined, { subtitles: longBurning, preset: { ...preset, captionBurnIn: true } })
+  const longBox = await whiteBox(longBurned, 1)
+  check('a long burned cue is wrapped onto more than one line', longBox.lines >= 2, true)
+  check('and it does not run off the frame', longBox.clipped, false)
   // A COPIED picture has no frames to draw into, so the burn is refused and the soft stream is the fallback rather
   // than a job that fails or a caption that vanishes. The window disables the switch for the same reason.
   const copied = await stitch([red], 'copy-captioned.mp4', undefined, undefined, { subtitles: burning, preset: { ...preset, videoCodec: 'copy', captionBurnIn: true } })
