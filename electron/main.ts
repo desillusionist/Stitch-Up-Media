@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import { probeFile, FFMPEG_BINARY } from './ffmpeg/probe'
 import { QueueManager } from './queue/manager'
+import { DockProgress } from './dockProgress'
 import { QueueTask, AppSettings, EditJobPatch, SourceFit } from '../src/types'
 import { logEvent, getLogFile } from './logger'
 import { resolveByteRange, mimeTypeFor } from './mediaRange'
@@ -309,7 +310,15 @@ function createWindow() {
   // stray magnifier over the window.
   mainWindow.webContents.setVisualZoomLevelLimits(1, 1)
 
-  queueManager = new QueueManager(() => mainWindow)
+  // THE DOCK'S PROGRESS BAR. Electron has this first-class on macOS (`setProgressBar` draws into the app's Dock
+  // tile), so the recipe's AppKit work is not needed; what IS kept from it is the behaviour — one figure for every
+  // live job, throttled, and cleared when the last one ends. The manager drives it; this only owns the sink.
+  const dockProgress = new DockProgress((progress) => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(progress)
+    } catch { /* the bar is a nicety; a window going away must not take the encode with it */ }
+  })
+  queueManager = new QueueManager(() => mainWindow, dockProgress)
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)

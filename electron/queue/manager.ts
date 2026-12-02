@@ -1,6 +1,10 @@
 import { BrowserWindow, Notification } from 'electron'
 import { QueueTask, AppSettings } from '../../src/types'
 import { FFmpegEngine } from '../ffmpeg/engine'
+import type { DockReporter } from '../dockProgress'
+
+/** A manager built without a Dock (a harness, a second queue) simply has no bar to drive. */
+const NO_DOCK: DockReporter = { update: () => undefined, finish: () => undefined }
 
 export class QueueManager {
   private queue: QueueTask[] = []
@@ -23,7 +27,7 @@ export class QueueManager {
     timestampDisplayMode: 'timestamp',
   }
 
-  constructor(private getMainWindow: () => BrowserWindow | null) {}
+  constructor(private getMainWindow: () => BrowserWindow | null, private dock: DockReporter = NO_DOCK) {}
 
   public updateSettings(newSettings: AppSettings) {
     this.settings = { ...this.settings, ...newSettings }
@@ -46,6 +50,8 @@ export class QueueManager {
 
   public cancel(taskId: string) {
     this.engine.cancel(taskId)
+    // The bar goes with the process rather than waiting for the engine's error report, which arrives a moment later.
+    this.dock.finish(taskId)
     const task = this.queue.find((t) => t.id === taskId)
     if (task) {
       task.status = 'paused'
@@ -65,6 +71,7 @@ export class QueueManager {
     this.isProcessing = false
     this.queue.filter((task) => task.status === "encoding").forEach((task) => {
       this.engine.cancel(task.id)
+      this.dock.finish(task.id)
       task.status = "pending"
       task.progress = 0
     })
@@ -100,12 +107,15 @@ export class QueueManager {
         task.progress = progressData.percent
         task.fps = progressData.currentFps
         task.currentTimemark = progressData.timemark
+        // The Dock is updated from the SAME figure the card shows, so the two cannot disagree.
+        this.dock.update(task.id, progressData.percent / 100)
         if (win && !win.isDestroyed()) {
           win.webContents.send('task-progress', { taskId: task.id, progressData })
         }
       },
       () => {
         this.activeCount--
+        this.dock.finish(task.id)
         task.status = 'done'
         task.progress = 100
         this.completedCount++
@@ -117,6 +127,7 @@ export class QueueManager {
       },
       (err) => {
         this.activeCount--
+        this.dock.finish(task.id)
         // A CANCELLED task is not a FAILED one. `cancel` marks the job PAUSED — the queue's own "do not pick this
         // up again" — and killing ffmpeg is reported back to us as an error, so the report is ignored and the job
         // is left where cancel put it. The queue still moves on to whatever else is ready.
@@ -136,6 +147,7 @@ export class QueueManager {
       )
     } catch (error) {
       this.activeCount--
+      this.dock.finish(task.id)
       task.status = 'error'
       task.errorMessage = error instanceof Error ? error.message : String(error)
       this.errorCount++
